@@ -1,1 +1,124 @@
 @import "tailwindcss";
+
+@theme {
+  --color-surface: #fafafa;
+  --color-panel: #ffffff;
+  --color-border: #e5e5e5;
+  --color-muted: #737373;
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  background-color: var(--color-surface);
+  color: #171717;
+}
+
+.markdown-content {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+}
+
+.markdown-content h1 {
+  font-size: 1.375rem;
+}
+
+.markdown-content h2 {
+  font-size: 1.125rem;
+}
+
+.markdown-content h3 {
+  font-size: 1rem;
+}
+
+.markdown-content p {
+  margin-bottom: 0.75em;
+}
+
+.markdown-content p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  margin-bottom: 0.75em;
+  padding-left: 1.25em;
+}
+
+.markdown-content ul {
+  list-style-type: disc;
+}
+
+.markdown-content ol {
+  list-style-type: decimal;
+}
+
+.markdown-content li {
+  margin-bottom: 0.25em;
+}
+
+.markdown-content code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.85em;
+  background-color: #f5f5f5;
+  border: 1px solid var(--color-border);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.35em;
+}
+
+.markdown-content pre {
+  margin-bottom: 0.75em;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border);
+  background-color: #f5f5f5;
+  padding: 0.875rem 1rem;
+}
+
+.markdown-content pre code {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 0.8125rem;
+}
+
+.markdown-content blockquote {
+  margin-bottom: 0.75em;
+  border-left: 3px solid var(--color-border);
+  padding-left: 1em;
+  color: var(--color-muted);
+}
+
+@keyframes shimmer {
+  0% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+.streaming-shimmer {
+  animation: shimmer 1.5s ease-in-out infinite;
+}
