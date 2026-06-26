@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -11,8 +11,17 @@ const geistMono = localFont({
   variable: "--font-geist-mono",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export const metadata: Metadata = {
-  title: "Prompt Writer",
+  title: {
+    default: "Prompt Writer",
+    template: "%s · Prompt Writer",
+  },
   description:
     "Turn vague ideas into detailed, structured prompts ready for any AI model.",
 };
