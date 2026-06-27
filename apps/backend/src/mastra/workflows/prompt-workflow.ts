@@ -9,6 +9,14 @@ const briefSchema = z
   .trim()
   .min(1, "Brief is required")
   .max(8_000, "Brief must contain at most 8000 characters");
+const sourceVersionIdSchema = z
+  .string()
+  .trim()
+  .min(1, "Source version ID is required");
+const sourcePromptSnapshotSchema = z
+  .string()
+  .min(1, "Source prompt snapshot is required")
+  .max(40_000, "Source prompt snapshot must contain at most 40000 characters");
 
 export const generationRequestSchema = z.object({
   kind: z.literal("generate"),
@@ -18,20 +26,40 @@ export const generationRequestSchema = z.object({
 export const regenerationRequestSchema = z.object({
   kind: z.literal("regenerate"),
   brief: briefSchema,
-  sourceVersionId: z.string().trim().min(1, "Source version ID is required"),
-  sourcePromptSnapshot: z
-    .string()
-    .min(1, "Source prompt snapshot is required")
-    .max(
-      40_000,
-      "Source prompt snapshot must contain at most 40000 characters",
-    ),
+  sourceVersionId: sourceVersionIdSchema,
+  sourcePromptSnapshot: sourcePromptSnapshotSchema,
+});
+
+export const refinementRequestSchema = z.object({
+  kind: z.literal("refine"),
+  brief: briefSchema,
+  sourceVersionId: sourceVersionIdSchema,
+  sourcePromptSnapshot: sourcePromptSnapshotSchema,
+  instruction: z.string().trim().min(1, "Refinement instruction is required"),
 });
 
 export const promptWorkflowRequestSchema = z.discriminatedUnion("kind", [
   generationRequestSchema,
   regenerationRequestSchema,
+  refinementRequestSchema,
 ]);
+
+export function buildPromptWriterInput(
+  request: z.infer<typeof promptWorkflowRequestSchema>,
+) {
+  if (request.kind !== "refine") return request.brief;
+
+  return `Revise the existing prompt according to the refinement instruction while preserving the original brief's goal.
+
+Original brief:
+${request.brief}
+
+Existing prompt:
+${request.sourcePromptSnapshot}
+
+Refinement instruction:
+${request.instruction}`;
+}
 
 const promptWorkflowBodySchema = z.object({
   inputData: promptWorkflowRequestSchema,
@@ -128,7 +156,9 @@ const generatePrompt = createStep({
       request: inputData,
       runId,
       generate: async () => {
-        const result = await promptWriterAgent.generate(inputData.brief);
+        const result = await promptWriterAgent.generate(
+          buildPromptWriterInput(inputData),
+        );
         return { text: result.text, usage: result.usage };
       },
       emit: async (event) => {

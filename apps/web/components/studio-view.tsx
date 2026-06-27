@@ -2,6 +2,7 @@
 
 import type { PromptVersion } from "../lib/thread-storage";
 import { BriefPanel } from "./brief-panel";
+import { RefineBar } from "./refine-bar";
 import { ResultPanel } from "./result-panel";
 import { WorkspaceMobileNav } from "./workspace-mobile-nav";
 
@@ -15,6 +16,7 @@ type StudioViewProps = {
   readOnlyBrief: boolean;
   displayedPrompt: string;
   onRegenerate: () => void;
+  onRefine: (instruction: string) => void;
   versions: PromptVersion[];
   selectedVersion: number | null;
   onSelectVersion: (version: number | null) => void;
@@ -37,6 +39,7 @@ export function StudioView({
   readOnlyBrief,
   displayedPrompt,
   onRegenerate,
+  onRefine,
   versions,
   selectedVersion,
   onSelectVersion,
@@ -96,6 +99,11 @@ export function StudioView({
             copyHighlighted={copyHighlighted}
             onStop={onStop}
             embedded
+          />
+          <RefineBar
+            onRefine={onRefine}
+            disabled={isGenerating}
+            visible={versions.length > 0}
           />
         </div>
       </div>

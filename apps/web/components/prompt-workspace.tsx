@@ -32,6 +32,13 @@ type PromptWorkflowRequest =
       brief: string;
       sourceVersionId: string;
       sourcePromptSnapshot: string;
+    }
+  | {
+      kind: "refine";
+      brief: string;
+      sourceVersionId: string;
+      sourcePromptSnapshot: string;
+      instruction: string;
     };
 
 const stageLabels: Record<WorkflowStage, string> = {
@@ -133,8 +140,12 @@ export function PromptWorkspace() {
           id: createId(),
           runId,
           finalPrompt,
-          ...(completedRequest?.kind === "regenerate" && {
+          ...((completedRequest?.kind === "regenerate" ||
+            completedRequest?.kind === "refine") && {
             parentVersionId: completedRequest.sourceVersionId,
+          }),
+          ...(completedRequest?.kind === "refine" && {
+            refinementInstruction: completedRequest.instruction,
           }),
           createdAt: Date.now(),
         },
@@ -237,6 +248,19 @@ export function PromptWorkspace() {
       brief: snapshotBrief,
       sourceVersionId: selectedPromptVersion.id,
       sourcePromptSnapshot: selectedPromptVersion.finalPrompt,
+    });
+  }
+
+  function handleRefine(instruction: string) {
+    const snapshotBrief = (lockedBrief || brief).trim();
+    if (!snapshotBrief || !selectedPromptVersion) return;
+
+    submitRequest({
+      kind: "refine",
+      brief: snapshotBrief,
+      sourceVersionId: selectedPromptVersion.id,
+      sourcePromptSnapshot: selectedPromptVersion.finalPrompt,
+      instruction,
     });
   }
 
@@ -370,6 +394,7 @@ export function PromptWorkspace() {
               readOnlyBrief={hasGenerated}
               displayedPrompt={displayedPrompt}
               onRegenerate={handleRegenerate}
+              onRefine={handleRefine}
               versions={versions}
               selectedVersion={selectedVersion}
               onSelectVersion={setSelectedVersion}

@@ -75,7 +75,7 @@ export function ResultPanel({
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-muted">
               {isViewingPastVersion
-                ? "Earlier version — switch to latest to copy"
+                ? "Earlier version — refine it or switch to latest to copy"
                 : isStreaming
                   ? "Building your prompt…"
                   : hasOutput
@@ -169,7 +169,8 @@ export function ResultPanel({
                     role="status"
                     className="mb-3 rounded border border-border bg-surface-well px-3 py-2.5 text-xs leading-relaxed text-ink"
                   >
-                    Read-only snapshot. Select the latest version to copy.
+                    Read-only snapshot. You can refine it or select the latest
+                    version to copy.
                   </p>
                 )}
                 {isStreaming ? (

@@ -6,6 +6,7 @@ export type PromptVersion = {
   runId: string;
   finalPrompt: string;
   parentVersionId?: string;
+  refinementInstruction?: string;
   createdAt: number;
 };
 

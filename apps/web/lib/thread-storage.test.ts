@@ -52,9 +52,17 @@ describe("prompt session storage", () => {
           finalPrompt: "## Launch plan",
           createdAt: 100,
         },
+        {
+          id: "version-2",
+          runId: "run-2",
+          finalPrompt: "## Concise launch plan",
+          parentVersionId: "version-1",
+          refinementInstruction: "Make it more concise",
+          createdAt: 200,
+        },
       ],
       createdAt: 100,
-      updatedAt: 100,
+      updatedAt: 200,
     };
 
     upsertSession(session);

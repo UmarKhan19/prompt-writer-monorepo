@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parsePromptWorkflowBody, runPromptRequest } from "./prompt-workflow";
+import {
+  buildPromptWriterInput,
+  parsePromptWorkflowBody,
+  runPromptRequest,
+} from "./prompt-workflow";
 
 describe("Prompt Workflow", () => {
   test("checks a generated prompt before streaming and returns its run record", async () => {
@@ -72,6 +76,35 @@ describe("Prompt Workflow", () => {
     expect(record.runSource).toBe("production");
   });
 
+  test("refines a source prompt without changing the gated stream", async () => {
+    const events: unknown[] = [];
+    const request = {
+      kind: "refine" as const,
+      brief: "Write a launch plan",
+      sourceVersionId: "version-1",
+      sourcePromptSnapshot: "## Existing launch plan",
+      instruction: "Make it more concise",
+    };
+
+    const record = await runPromptRequest({
+      request,
+      runId: "run-3",
+      generate: async () => ({ text: "## Concise launch plan" }),
+      emit: async (event) => {
+        events.push(event);
+      },
+    });
+
+    expect(events).toEqual([
+      { type: "run-id", runId: "run-3" },
+      { type: "progress", stage: "writing" },
+      { type: "progress", stage: "checking" },
+      { type: "text", text: "## Concise launch plan" },
+    ]);
+    expect(record.request).toEqual(request);
+    expect(record.finalPrompt).toBe("## Concise launch plan");
+  });
+
   test("rejects an oversized Brief before returning workflow input", () => {
     expect(() =>
       parsePromptWorkflowBody({
@@ -109,5 +142,64 @@ describe("Prompt Workflow", () => {
         },
       }),
     ).toThrow("Source prompt snapshot must contain at most 40000 characters");
+  });
+
+  test("accepts refinement input and rejects missing fields before streaming", () => {
+    expect(
+      parsePromptWorkflowBody({
+        inputData: {
+          kind: "refine",
+          brief: "Write a launch plan",
+          sourceVersionId: "version-1",
+          sourcePromptSnapshot: "## Existing launch plan",
+          instruction: "Make it more concise",
+        },
+      }),
+    ).toEqual({
+      inputData: {
+        kind: "refine",
+        brief: "Write a launch plan",
+        sourceVersionId: "version-1",
+        sourcePromptSnapshot: "## Existing launch plan",
+        instruction: "Make it more concise",
+      },
+    });
+
+    expect(() =>
+      parsePromptWorkflowBody({
+        inputData: {
+          kind: "refine",
+          brief: "Write a launch plan",
+          sourceVersionId: "version-1",
+          sourcePromptSnapshot: "## Existing launch plan",
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parsePromptWorkflowBody({
+        inputData: {
+          kind: "refine",
+          brief: "Write a launch plan",
+          sourceVersionId: "version-1",
+          sourcePromptSnapshot: "x".repeat(40_001),
+          instruction: "Make it more concise",
+        },
+      }),
+    ).toThrow("Source prompt snapshot must contain at most 40000 characters");
+  });
+
+  test("gives the writer the source prompt and refinement instruction", () => {
+    const input = buildPromptWriterInput({
+      kind: "refine",
+      brief: "Write a launch plan",
+      sourceVersionId: "version-1",
+      sourcePromptSnapshot: "## Existing launch plan",
+      instruction: "Make it more concise",
+    });
+
+    expect(input).toContain("Write a launch plan");
+    expect(input).toContain("## Existing launch plan");
+    expect(input).toContain("Make it more concise");
   });
 });
