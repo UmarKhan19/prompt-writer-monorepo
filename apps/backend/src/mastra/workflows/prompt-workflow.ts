@@ -77,6 +77,10 @@ export function parsePromptWorkflowBody(body: unknown) {
   return promptWorkflowBodySchema.parse(body);
 }
 
+export function resolveRunSource(value: unknown): "production" | "eval" {
+  return value === "eval" ? "eval" : "production";
+}
+
 export const promptRunRecordSchema = z.object({
   id: z.string(),
   request: promptWorkflowRequestSchema,
@@ -256,10 +260,11 @@ const generatePrompt = createStep({
   id: "generate-prompt",
   inputSchema: promptWorkflowRequestSchema,
   outputSchema: promptRunRecordSchema,
-  execute: async ({ inputData, runId, writer }) =>
+  execute: async ({ inputData, runId, writer, requestContext }) =>
     runPromptRequest({
       request: inputData,
       runId,
+      runSource: resolveRunSource(requestContext.get("runSource")),
       classify: async () => {
         const result = await promptClassifierAgent.generate(inputData.brief, {
           structuredOutput: {

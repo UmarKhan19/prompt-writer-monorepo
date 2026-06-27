@@ -12,6 +12,48 @@ const rubricAnalysisSchema = z.object({
   passed: z.boolean(),
   reason: z.string().min(1),
 });
+const workflowEvalInputSchema = z
+  .object({
+    kind: z.enum(["generate", "regenerate", "refine"]),
+    brief: z.string(),
+  })
+  .passthrough();
+const rubricOutputSchema = criticInputSchema
+  .pick({ finalPrompt: true })
+  .extend({ classification: z.unknown().optional() });
+
+export function buildPromptRubricPrompt(input: unknown, output: unknown) {
+  const runtimeInput =
+    typeof input === "object" && input !== null && "request" in input
+      ? input
+      : {
+          request: input,
+          classification:
+            typeof output === "object" &&
+            output !== null &&
+            "classification" in output
+              ? output.classification
+              : null,
+        };
+  const finalPrompt =
+    typeof output === "object" && output !== null && "finalPrompt" in output
+      ? output.finalPrompt
+      : output;
+
+  return `Judge this final prompt.
+
+Pass only if it:
+- preserves the user's goal
+- gives clear, actionable instructions
+- uses a useful structure
+- contains no writer meta-commentary
+
+Request and classifier guidance:
+${JSON.stringify(runtimeInput)}
+
+Final prompt:
+${String(finalPrompt)}`;
+}
 
 export const promptRubricScorer = createScorer({
   id: "prompt-rubric-scorer",
@@ -19,8 +61,11 @@ export const promptRubricScorer = createScorer({
   description:
     "Checks whether a final prompt preserves the request, is clear, actionable, structured, and free of meta-commentary.",
   type: {
-    input: criticInputSchema.omit({ finalPrompt: true }),
-    output: criticInputSchema.pick({ finalPrompt: true }),
+    input: z.union([
+      criticInputSchema.omit({ finalPrompt: true }),
+      workflowEvalInputSchema,
+    ]),
+    output: rubricOutputSchema,
   },
   judge: {
     model: PROMPT_WORKFLOW_MODEL_ID,
@@ -32,19 +77,7 @@ export const promptRubricScorer = createScorer({
   .analyze({
     description: "Apply the Prompt Quality Gate.",
     outputSchema: rubricAnalysisSchema,
-    createPrompt: ({ run }) => `Judge this final prompt.
-
-Pass only if it:
-- preserves the user's goal
-- gives clear, actionable instructions
-- uses a useful structure
-- contains no writer meta-commentary
-
-Request and classifier guidance:
-${JSON.stringify(run.input)}
-
-Final prompt:
-${run.output.finalPrompt}`,
+    createPrompt: ({ run }) => buildPromptRubricPrompt(run.input, run.output),
   })
   .generateScore(({ results }) => (results.analyzeStepResult.passed ? 1 : 0))
   .generateReason(({ results }) => results.analyzeStepResult.reason);

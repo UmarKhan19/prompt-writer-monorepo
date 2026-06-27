@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildPromptWriterInput,
   parsePromptWorkflowBody,
+  resolveRunSource,
   runPromptRequest,
 } from "./prompt-workflow";
 import { promptRubricScorer } from "../scorers/prompt-rubric-scorer";
@@ -39,6 +40,11 @@ function successfulSteps(
 }
 
 describe("Prompt Workflow", () => {
+  test("marks only explicit evaluation runs as eval", () => {
+    expect(resolveRunSource("eval")).toBe("eval");
+    expect(resolveRunSource(undefined)).toBe("production");
+  });
+
   test("uses prompt injection for models without native structured output", () => {
     expect(promptRubricScorer.judge?.jsonPromptInjection).toBe(true);
   });

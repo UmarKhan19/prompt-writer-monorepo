@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "mastra dev",
     "build": "mastra build",
+    "eval:prompt-workflow": "bun run src/mastra/evals/prompt-workflow-eval.ts",
     "start": "mastra start"
   },
   "dependencies": {
