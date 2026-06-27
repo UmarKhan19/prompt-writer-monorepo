@@ -262,7 +262,10 @@ const generatePrompt = createStep({
       runId,
       classify: async () => {
         const result = await promptClassifierAgent.generate(inputData.brief, {
-          structuredOutput: { schema: promptClassificationSchema },
+          structuredOutput: {
+            schema: promptClassificationSchema,
+            jsonPromptInjection: true,
+          },
         });
         return { result: result.object, usage: result.usage };
       },
@@ -282,7 +285,12 @@ Scorer feedback:
 ${feedback ?? "Improve the draft against the quality rubric."}`
     : ""
 }`,
-          { structuredOutput: { schema: structuredWriterResultSchema } },
+          {
+            structuredOutput: {
+              schema: structuredWriterResultSchema,
+              jsonPromptInjection: true,
+            },
+          },
         );
         return { result: result.object, usage: result.usage };
       },

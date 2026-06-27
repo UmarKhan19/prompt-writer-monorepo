@@ -4,6 +4,7 @@ import {
   parsePromptWorkflowBody,
   runPromptRequest,
 } from "./prompt-workflow";
+import { promptRubricScorer } from "../scorers/prompt-rubric-scorer";
 
 function passedEvents(runId: string, text: string) {
   return [
@@ -38,6 +39,10 @@ function successfulSteps(
 }
 
 describe("Prompt Workflow", () => {
+  test("uses prompt injection for models without native structured output", () => {
+    expect(promptRubricScorer.judge?.jsonPromptInjection).toBe(true);
+  });
+
   test("checks a generated prompt before streaming and returns its run record", async () => {
     const events: unknown[] = [];
     const criticInputs: unknown[] = [];

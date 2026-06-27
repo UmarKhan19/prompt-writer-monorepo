@@ -24,6 +24,7 @@ export const promptRubricScorer = createScorer({
   },
   judge: {
     model: PROMPT_WORKFLOW_MODEL_ID,
+    jsonPromptInjection: true,
     instructions:
       "Judge the final prompt strictly against the user's request and private classifier guidance.",
   },
