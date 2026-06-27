@@ -63,6 +63,7 @@ export function BriefPanel({
             onKeyDown={handleKeyDown}
             aria-labelledby="brief-panel-title"
             placeholder="Describe what you want…"
+            maxLength={8_000}
             className={`${textareaClass} bg-panel`}
           />
         )}
@@ -99,7 +100,9 @@ export function BriefPanel({
         )}
 
         {readOnly && statusLabel && (
-          <p className="mt-3 shrink-0 text-xs text-muted lg:hidden">{statusLabel}</p>
+          <p className="mt-3 shrink-0 text-xs text-muted lg:hidden">
+            {statusLabel}
+          </p>
         )}
       </div>
     </section>

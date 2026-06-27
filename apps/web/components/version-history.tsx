@@ -1,6 +1,6 @@
 "use client";
 
-import type { PromptVersion } from "../lib/prompt-utils";
+import type { PromptVersion } from "../lib/thread-storage";
 
 type VersionHistoryProps = {
   versions: PromptVersion[];
@@ -19,37 +19,31 @@ export function VersionHistory({
     <div className="flex flex-col gap-1.5">
       <p className="text-xs font-medium text-muted">Versions</p>
       <div className="workspace-chips-scroll">
-        {versions.map((entry) => {
+        {versions.map((entry, index) => {
+          const version = index + 1;
           const isSelected =
-            selectedVersion === entry.version ||
-            (selectedVersion === null && entry.version === versions.length);
+            selectedVersion === version ||
+            (selectedVersion === null && version === versions.length);
 
           return (
             <button
-              key={entry.assistant.id}
+              key={entry.id}
               type="button"
               onClick={() =>
-                onSelectVersion(
-                  entry.version === versions.length ? null : entry.version,
-                )
+                onSelectVersion(version === versions.length ? null : version)
               }
               className={`shrink-0 rounded border px-3 py-2 font-workspace-sans text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                 isSelected
                   ? "border-ink bg-surface-container font-semibold text-ink"
                   : "border-border bg-panel text-ink hover:bg-surface-container"
               }`}
-              title={entry.refineLabel ? `Refined: ${entry.refineLabel}` : "Initial generation"}
+              title="Generated prompt"
             >
-              v{entry.version}
-              {entry.refineLabel ? ` · ${truncate(entry.refineLabel, 20)}` : ""}
+              v{version}
             </button>
           );
         })}
       </div>
     </div>
   );
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
 }

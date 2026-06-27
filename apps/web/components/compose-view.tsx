@@ -35,8 +35,8 @@ export function ComposeView({
             What should the AI do?
           </h1>
           <p className="mt-2 max-w-[34rem] text-pretty text-sm leading-relaxed text-muted lg:mt-3 lg:text-base">
-            Describe the task in plain language. You&apos;ll get a structured prompt
-            ready to paste anywhere.
+            Describe the task in plain language. You&apos;ll get a structured
+            prompt ready to paste anywhere.
           </p>
 
           <div className="mt-6 lg:mt-8">
@@ -49,6 +49,7 @@ export function ComposeView({
               onChange={(e) => onBriefChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="e.g. Review pull requests for security issues…"
+              maxLength={8_000}
               rows={5}
               className="w-full resize-none rounded border border-border bg-panel px-4 py-3 font-display text-base leading-relaxed text-ink placeholder:text-muted/80 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10 lg:min-h-[11rem] lg:px-4 lg:py-4 lg:text-lg"
             />

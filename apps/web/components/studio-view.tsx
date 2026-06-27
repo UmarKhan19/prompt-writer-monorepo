@@ -1,9 +1,7 @@
 "use client";
 
-import type { UIMessage } from "ai";
-import type { PromptVersion } from "../lib/prompt-utils";
+import type { PromptVersion } from "../lib/thread-storage";
 import { BriefPanel } from "./brief-panel";
-import { RefineBar } from "./refine-bar";
 import { ResultPanel } from "./result-panel";
 import { WorkspaceMobileNav } from "./workspace-mobile-nav";
 
@@ -15,18 +13,12 @@ type StudioViewProps = {
   isGenerating: boolean;
   statusLabel?: string;
   readOnlyBrief: boolean;
-  displayedMessage: UIMessage | undefined;
+  displayedPrompt: string;
   versions: PromptVersion[];
   selectedVersion: number | null;
   onSelectVersion: (version: number | null) => void;
   isViewingPastVersion: boolean;
-  onRegenerate: () => void;
-  canRegenerate: boolean;
   copyHighlighted: boolean;
-  showRefine: boolean;
-  onRefine: (text: string) => void;
-  refineDisabled: boolean;
-  lastRefine?: string;
   mobilePanel: "brief" | "prompt";
   onMobilePanelChange: (panel: "brief" | "prompt") => void;
   promptReady: boolean;
@@ -42,18 +34,12 @@ export function StudioView({
   isGenerating,
   statusLabel,
   readOnlyBrief,
-  displayedMessage,
+  displayedPrompt,
   versions,
   selectedVersion,
   onSelectVersion,
   isViewingPastVersion,
-  onRegenerate,
-  canRegenerate,
   copyHighlighted,
-  showRefine,
-  onRefine,
-  refineDisabled,
-  lastRefine,
   mobilePanel,
   onMobilePanelChange,
   promptReady,
@@ -98,23 +84,14 @@ export function StudioView({
           <ResultPanel
             ref={resultPanelRef}
             variant="studio"
-            displayedMessage={displayedMessage}
+            displayedPrompt={displayedPrompt}
             versions={versions}
             selectedVersion={selectedVersion}
             onSelectVersion={onSelectVersion}
             isStreaming={isGenerating && selectedVersion === null}
             isViewingPastVersion={isViewingPastVersion}
-            onRegenerate={onRegenerate}
-            canRegenerate={canRegenerate}
             copyHighlighted={copyHighlighted}
             onStop={onStop}
-            embedded
-          />
-          <RefineBar
-            onRefine={onRefine}
-            disabled={refineDisabled}
-            visible={showRefine}
-            lastRefine={lastRefine}
             embedded
           />
         </div>

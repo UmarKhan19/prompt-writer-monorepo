@@ -1,5 +1,7 @@
 import { Agent } from "@mastra/core/agent";
-import { Memory } from "@mastra/memory";
+
+export const PROMPT_WORKFLOW_MODEL_ID =
+  process.env.PROMPT_WORKFLOW_MODEL_ID ?? "opencode/deepseek-v4-flash-free";
 
 const promptWriterAgent = new Agent({
   id: "prompt-writer-agent",
@@ -16,12 +18,7 @@ Output rules (strict):
 
 Structure the prompt with clear sections such as Role, Goals, Constraints, Output format, and Examples when helpful.
 Keep the prompt copy-paste ready for any AI tool.`,
-  model: "opencode/deepseek-v4-flash-free",
-  memory: new Memory({
-    options: {
-      lastMessages: 50,
-    },
-  }),
+  model: PROMPT_WORKFLOW_MODEL_ID,
 });
 
 export default promptWriterAgent;

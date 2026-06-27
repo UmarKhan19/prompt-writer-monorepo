@@ -10,20 +10,39 @@ import {
   SensitiveDataFilter,
 } from "@mastra/observability";
 import promptWriterAgent from "./agents/prompt-writer-agent";
-import { chatRoute } from "@mastra/ai-sdk";
+import { workflowRoute } from "@mastra/ai-sdk";
+import {
+  parsePromptWorkflowBody,
+  promptWorkflow,
+} from "./workflows/prompt-workflow";
 
 export const mastra = new Mastra({
   server: {
+    middleware: [
+      {
+        path: "/prompt-workflow",
+        handler: async (c, next) => {
+          try {
+            parsePromptWorkflowBody(await c.req.raw.clone().json());
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : "Invalid request";
+            return c.json({ error: message }, 400);
+          }
+
+          await next();
+        },
+      },
+    ],
     apiRoutes: [
-      chatRoute({
-        path: "/chat",
-        agent: "prompt-writer-agent",
+      workflowRoute({
+        path: "/prompt-workflow",
+        workflow: "prompt-workflow",
         version: "v6",
-        sendReasoning: true,
       }),
     ],
   },
-  workflows: {},
+  workflows: { promptWorkflow },
   agents: { promptWriterAgent },
   scorers: {},
   storage: new MastraCompositeStore({

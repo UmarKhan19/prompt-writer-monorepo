@@ -1,9 +1,7 @@
 const mastraBaseUrl = process.env.MASTRA_API_URL ?? "http://localhost:4111";
 
 export async function POST(req: Request) {
-  const body = await req.text();
-
-  const upstream = await fetch(`${mastraBaseUrl}/chat`, {
+  const upstream = await fetch(`${mastraBaseUrl}/prompt-workflow`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -11,24 +9,16 @@ export async function POST(req: Request) {
         Authorization: `Bearer ${process.env.MASTRA_SERVICE_API_KEY}`,
       }),
     },
-    body,
+    body: await req.text(),
     signal: req.signal,
   });
-
-  if (!upstream.ok) {
-    return new Response(await upstream.text(), {
-      status: upstream.status,
-      headers: { "Content-Type": "text/plain" },
-    });
-  }
 
   return new Response(upstream.body, {
     status: upstream.status,
     headers: {
       "Content-Type":
-        upstream.headers.get("Content-Type") ?? "text/event-stream",
+        upstream.headers.get("Content-Type") ?? "text/plain; charset=utf-8",
       "Cache-Control": "no-cache",
-      Connection: "keep-alive",
     },
   });
 }

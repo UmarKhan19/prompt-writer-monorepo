@@ -1,57 +1,61 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import type { UIMessage } from "ai";
-import { DefaultChatTransport } from "ai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  buildMemoryAwareRequestBody,
-  createThreadId,
-} from "../lib/chat-memory";
-import { GENERATE_PREFIX } from "../lib/constants";
-import {
-  getAssistantVersions,
-  getLastAssistantMessage,
-  getLastRefineInstruction,
-  getPromptVersions,
-  getReasoningFromMessage,
-  getStatusLabel,
-  getTextFromMessage,
-  hasAssistantOutput,
-  hasGeneratedPrompt,
-} from "../lib/prompt-utils";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getTextFromMessage } from "../lib/prompt-utils";
 import {
   deleteSession,
   getSession,
   loadSessions,
   makeSessionTitle,
+  type PromptVersion,
   type StoredSession,
   upsertSession,
 } from "../lib/thread-storage";
 import { ComposeView } from "./compose-view";
 import { ErrorBanner } from "./error-banner";
 import { Header } from "./header";
-
 import { SessionsSidebar } from "./sessions-sidebar";
 import { StudioView } from "./studio-view";
 
+type WorkflowStage = "writing" | "checking";
+type PromptWorkflowData = {
+  "run-id": { runId: string };
+  progress: { stage: WorkflowStage };
+};
+type PromptWorkflowMessage = UIMessage<never, PromptWorkflowData>;
+
+const stageLabels: Record<WorkflowStage, string> = {
+  writing: "Writing your prompt…",
+  checking: "Checking quality…",
+};
+
+function createId() {
+  return crypto.randomUUID();
+}
+
 export function PromptWorkspace() {
-  const [threadId, setThreadId] = useState(createThreadId);
+  const [sessionId, setSessionId] = useState(createId);
   const [brief, setBrief] = useState("");
   const [lockedBrief, setLockedBrief] = useState("");
+  const [versions, setVersions] = useState<PromptVersion[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [sessions, setSessions] = useState<StoredSession[]>([]);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [copyHighlighted, setCopyHighlighted] = useState(false);
-  const [mobileSuccessMessage, setMobileSuccessMessage] = useState<string | null>(
-    null,
-  );
-  const [pendingSession, setPendingSession] = useState<StoredSession | null>(null);
+  const [mobileSuccessMessage, setMobileSuccessMessage] = useState<
+    string | null
+  >(null);
   const [mobilePanel, setMobilePanel] = useState<"brief" | "prompt">("brief");
+  const [progress, setProgress] = useState<WorkflowStage | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
 
   const resultPanelRef = useRef<HTMLElement>(null);
   const briefRef = useRef(brief);
   const lockedBriefRef = useRef(lockedBrief);
+  const versionsRef = useRef(versions);
+  const runIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     briefRef.current = brief;
@@ -61,119 +65,131 @@ export function PromptWorkspace() {
     lockedBriefRef.current = lockedBrief;
   }, [lockedBrief]);
 
+  useEffect(() => {
+    versionsRef.current = versions;
+  }, [versions]);
+
   const transport = useMemo(
     () =>
-      new DefaultChatTransport({
-        api: "/api/chat",
-        prepareSendMessagesRequest({ messages, trigger, messageId, id }) {
+      new DefaultChatTransport<PromptWorkflowMessage>({
+        api: "/api/prompt-workflow",
+        prepareSendMessagesRequest({ messages }) {
+          const lastMessage = messages[messages.length - 1];
           return {
-            body: buildMemoryAwareRequestBody({
-              messages,
-              threadId: id,
-              trigger,
-              messageId,
-            }),
+            body: {
+              inputData: {
+                kind: "generate",
+                brief: lastMessage ? getTextFromMessage(lastMessage) : "",
+              },
+            },
           };
         },
       }),
     [],
   );
 
-  const persistSession = useCallback(
-    (thread: string, snapshot: UIMessage[], snapshotBrief: string, snapshotLockedBrief: string) => {
-      if (!snapshotLockedBrief.trim() && snapshot.length === 0) return;
+  const {
+    messages,
+    error,
+    sendMessage,
+    setMessages,
+    status,
+    stop,
+    clearError,
+  } = useChat<PromptWorkflowMessage>({
+    id: sessionId,
+    transport,
+    onData: (part) => {
+      if (part.type === "data-run-id") {
+        runIdRef.current = part.data.runId;
+      }
+      if (part.type === "data-progress") {
+        setProgress(part.data.stage);
+      }
+    },
+    onFinish: ({ message, isError }) => {
+      if (isError) return;
 
-      const existing = getSession(thread);
+      const finalPrompt = getTextFromMessage(message).trim();
+      const runId = runIdRef.current;
+      if (!finalPrompt || !runId) {
+        setWorkflowError("The workflow finished without a prompt or run ID.");
+        return;
+      }
 
+      const nextVersions = [
+        ...versionsRef.current,
+        {
+          id: createId(),
+          runId,
+          finalPrompt,
+          createdAt: Date.now(),
+        },
+      ];
+      const snapshotBrief = lockedBriefRef.current || briefRef.current;
+      const existing = getSession(sessionId);
       const record: StoredSession = {
-        threadId: thread,
-        title: makeSessionTitle(snapshotLockedBrief || snapshotBrief),
+        sessionId,
+        title: makeSessionTitle(snapshotBrief),
         brief: snapshotBrief,
-        lockedBrief: snapshotLockedBrief,
-        messages: snapshot,
+        versions: nextVersions,
         createdAt: existing?.createdAt ?? Date.now(),
         updatedAt: Date.now(),
       };
 
+      setVersions(nextVersions);
+      versionsRef.current = nextVersions;
       upsertSession(record);
       setSessions(loadSessions());
+      setMessages([]);
+      setProgress(null);
+      setSelectedVersion(null);
+      setCopyHighlighted(true);
+      setMobilePanel("prompt");
+      setMobileSuccessMessage("Prompt ready");
+
+      window.setTimeout(() => setCopyHighlighted(false), 2500);
+      window.setTimeout(() => setMobileSuccessMessage(null), 4000);
     },
-    [],
-  );
-
-  const { messages, error, sendMessage, regenerate, setMessages, status, stop, clearError } =
-    useChat({
-      id: threadId,
-      transport,
-      onFinish: ({ messages: finishedMessages, isError }) => {
-        if (isError) return;
-
-        persistSession(
-          threadId,
-          finishedMessages,
-          briefRef.current,
-          lockedBriefRef.current,
-        );
-        setSelectedVersion(null);
-        setCopyHighlighted(true);
-        setMobilePanel("prompt");
-        setMobileSuccessMessage("Prompt ready");
-
-        window.setTimeout(() => setCopyHighlighted(false), 2500);
-        window.setTimeout(() => setMobileSuccessMessage(null), 4000);
-      },
-    });
+  });
 
   useEffect(() => {
     setSessions(loadSessions());
   }, []);
 
-  useEffect(() => {
-    if (!pendingSession || pendingSession.threadId !== threadId) return;
-
-    setMessages(pendingSession.messages);
-    setBrief(pendingSession.brief);
-    setLockedBrief(pendingSession.lockedBrief);
-    setSelectedVersion(null);
-    setPendingSession(null);
-    setSessionsOpen(false);
-    setMobilePanel("prompt");
-  }, [pendingSession, threadId, setMessages]);
-
   const isGenerating = status === "submitted" || status === "streaming";
-  const hasGenerated = hasGeneratedPrompt(messages);
-  const phase = hasGenerated || isGenerating ? "studio" : "compose";
-  const versions = getPromptVersions(messages);
-  const lastAssistantMessage = getLastAssistantMessage(messages);
-  const displayedMessage =
+  const streamingMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "assistant");
+  const streamingPrompt = streamingMessage
+    ? getTextFromMessage(streamingMessage)
+    : "";
+  const selectedPrompt =
     selectedVersion === null
-      ? lastAssistantMessage
-      : versions.find((entry) => entry.version === selectedVersion)?.assistant;
-  const showRefine = hasAssistantOutput(messages) && selectedVersion === null;
-  const hasContent = messages.length > 0 || brief.trim().length > 0;
-  const streamingReasoning = lastAssistantMessage
-    ? getReasoningFromMessage(lastAssistantMessage).trim().length > 0
-    : false;
-  const streamingOutput = lastAssistantMessage
-    ? getTextFromMessage(lastAssistantMessage).trim().length > 0
-    : false;
-  const statusLabel = isGenerating
-    ? getStatusLabel(status, {
-        hasReasoning: streamingReasoning,
-        hasOutput: streamingOutput,
-      })
-    : undefined;
-  const lastRefine = getLastRefineInstruction(messages);
+      ? versions[versions.length - 1]?.finalPrompt
+      : versions[selectedVersion - 1]?.finalPrompt;
+  const displayedPrompt = isGenerating
+    ? streamingPrompt
+    : (selectedPrompt ?? "");
+  const hasGenerated = versions.length > 0;
+  const phase = hasGenerated || isGenerating ? "studio" : "compose";
+  const hasContent = hasGenerated || brief.trim().length > 0;
   const isViewingPastVersion =
     selectedVersion !== null && selectedVersion !== versions.length;
   const sessionTitle = makeSessionTitle(lockedBrief || brief);
-  const promptReady = hasAssistantOutput(messages) && !isGenerating;
+  const promptReady = hasGenerated && !isGenerating;
+  const statusLabel =
+    progress !== null
+      ? stageLabels[progress]
+      : isGenerating
+        ? "Starting…"
+        : undefined;
+  const visibleError = workflowError ?? error?.message;
 
-  useEffect(() => {
-    if (isGenerating) {
-      setMobilePanel("prompt");
-    }
-  }, [isGenerating]);
+  function dismissError() {
+    setWorkflowError(null);
+    clearError();
+  }
 
   function handleGenerate() {
     const trimmed = brief.trim();
@@ -182,96 +198,70 @@ export function PromptWorkspace() {
     setLockedBrief(trimmed);
     setSelectedVersion(null);
     setMobilePanel("prompt");
-    sendMessage({
-      text: `${GENERATE_PREFIX}${trimmed}`,
-    });
-  }
-
-  function handleRefine(text: string) {
-    if (isGenerating) return;
-    setSelectedVersion(null);
-    setMobilePanel("prompt");
-    sendMessage({ text });
+    setWorkflowError(null);
+    runIdRef.current = null;
+    void sendMessage({ text: trimmed });
   }
 
   function resetWorkspace() {
-    setThreadId(createThreadId());
+    setSessionId(createId());
     setBrief("");
     setLockedBrief("");
+    setVersions([]);
+    versionsRef.current = [];
+    setMessages([]);
     setSelectedVersion(null);
     setCopyHighlighted(false);
     setMobileSuccessMessage(null);
-    setPendingSession(null);
     setMobilePanel("brief");
-    clearError();
+    setProgress(null);
+    dismissError();
   }
 
   function handleNew() {
     if (
       hasContent &&
       !window.confirm(
-        "Start over? Your current brief, prompt, and refinements will be cleared.",
+        "Start over? Your current brief and generated prompt will be cleared.",
       )
     ) {
       return;
     }
-
     resetWorkspace();
   }
 
   function handleSelectExample(example: string) {
-    if (hasGenerated) return;
-    setBrief(example);
+    if (!hasGenerated) setBrief(example);
   }
 
   function handleSelectSession(session: StoredSession) {
-    if (session.threadId === threadId) {
+    if (session.sessionId === sessionId) {
       setSessionsOpen(false);
       return;
     }
-
-    setPendingSession(session);
-    setThreadId(session.threadId);
-    clearError();
-  }
-
-  function handleDeleteSession(deletedThreadId: string) {
-    deleteSession(deletedThreadId);
-    setSessions(loadSessions());
-
-    if (deletedThreadId === threadId) {
-      resetWorkspace();
-    }
-  }
-
-  async function handleRegenerate() {
-    if (isGenerating) return;
+    setMessages([]);
+    setBrief(session.brief);
+    setLockedBrief(session.brief);
+    setVersions(session.versions);
+    versionsRef.current = session.versions;
     setSelectedVersion(null);
+    setSessionsOpen(false);
     setMobilePanel("prompt");
-    clearError();
-    await regenerate();
+    setSessionId(session.sessionId);
+    dismissError();
   }
 
-  async function handleRetry() {
-    clearError();
-
-    if (getLastAssistantMessage(messages)) {
-      await handleRegenerate();
-      return;
-    }
-
-    const lastUser = [...messages].reverse().find((message) => message.role === "user");
-    const text = lastUser ? getTextFromMessage(lastUser).trim() : "";
-    if (text) {
-      await sendMessage({ text });
-    }
+  function handleDeleteSession(deletedSessionId: string) {
+    deleteSession(deletedSessionId);
+    setSessions(loadSessions());
+    if (deletedSessionId === sessionId) resetWorkspace();
   }
 
   return (
     <div className="flex h-dvh max-h-dvh overflow-hidden bg-surface supports-[height:100dvh]:h-dvh supports-[height:100dvh]:max-h-dvh">
       <SessionsSidebar
         sessions={sessions}
-        activeThreadId={threadId}
+        activeSessionId={sessionId}
         onSelectSession={handleSelectSession}
         onDeleteSession={handleDeleteSession}
         className="hidden lg:flex"
@@ -287,7 +277,7 @@ export function PromptWorkspace() {
           />
           <SessionsSidebar
             sessions={sessions}
-            activeThreadId={threadId}
+            activeSessionId={sessionId}
             onSelectSession={handleSelectSession}
             onDeleteSession={handleDeleteSession}
             onClose={() => setSessionsOpen(false)}
@@ -306,12 +296,12 @@ export function PromptWorkspace() {
           phase={phase}
         />
 
-        {error && (
+        {visibleError && (
           <div className="shrink-0 px-4 pt-3 sm:px-5">
             <ErrorBanner
-              message={error.message}
-              onRetry={handleRetry}
-              onDismiss={clearError}
+              message={visibleError}
+              onRetry={handleGenerate}
+              onDismiss={dismissError}
             />
           </div>
         )}
@@ -334,25 +324,17 @@ export function PromptWorkspace() {
               isGenerating={isGenerating}
               statusLabel={statusLabel}
               readOnlyBrief={hasGenerated}
-              displayedMessage={displayedMessage}
+              displayedPrompt={displayedPrompt}
               versions={versions}
               selectedVersion={selectedVersion}
               onSelectVersion={setSelectedVersion}
               isViewingPastVersion={isViewingPastVersion}
-              onRegenerate={handleRegenerate}
-              canRegenerate={getAssistantVersions(messages).length > 0}
               copyHighlighted={copyHighlighted}
-              showRefine={showRefine}
-              onRefine={handleRefine}
-              refineDisabled={isGenerating || status === "error"}
-              lastRefine={lastRefine}
               mobilePanel={mobilePanel}
               onMobilePanelChange={setMobilePanel}
               promptReady={promptReady}
               resultPanelRef={resultPanelRef}
-              mobileStatusMessage={
-                statusLabel ?? mobileSuccessMessage ?? null
-              }
+              mobileStatusMessage={statusLabel ?? mobileSuccessMessage}
             />
           )}
         </main>
