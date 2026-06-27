@@ -19,7 +19,7 @@ import { Header } from "./header";
 import { SessionsSidebar } from "./sessions-sidebar";
 import { StudioView } from "./studio-view";
 
-type WorkflowStage = "writing" | "checking";
+type WorkflowStage = "classifying" | "writing" | "checking" | "revising";
 type PromptWorkflowData = {
   "run-id": { runId: string };
   progress: { stage: WorkflowStage };
@@ -42,8 +42,10 @@ type PromptWorkflowRequest =
     };
 
 const stageLabels: Record<WorkflowStage, string> = {
+  classifying: "Understanding your brief…",
   writing: "Writing your prompt…",
   checking: "Checking quality…",
+  revising: "Improving your prompt…",
 };
 
 function createId() {

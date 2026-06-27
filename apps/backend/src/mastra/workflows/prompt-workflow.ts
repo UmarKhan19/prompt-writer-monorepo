@@ -1,8 +1,16 @@
 import { createStep, createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
+import promptClassifierAgent, {
+  promptClassificationSchema,
+} from "../agents/prompt-classifier-agent";
 import promptWriterAgent, {
   PROMPT_WORKFLOW_MODEL_ID,
+  structuredWriterResultSchema,
 } from "../agents/prompt-writer-agent";
+import {
+  criticInputSchema,
+  promptRubricScorer,
+} from "../scorers/prompt-rubric-scorer";
 
 const briefSchema = z
   .string()
@@ -72,6 +80,17 @@ export function parsePromptWorkflowBody(body: unknown) {
 export const promptRunRecordSchema = z.object({
   id: z.string(),
   request: promptWorkflowRequestSchema,
+  classification: promptClassificationSchema.nullable(),
+  firstDraft: structuredWriterResultSchema,
+  revisedDraft: structuredWriterResultSchema.nullable(),
+  critique: z.object({
+    initial: z
+      .object({ score: z.number(), reason: z.string().optional() })
+      .nullable(),
+    revised: z
+      .object({ score: z.number(), reason: z.string().optional() })
+      .nullable(),
+  }),
   finalPrompt: z.string(),
   resolvedModelId: z.string(),
   stageLatency: z.record(z.string(), z.number()),
@@ -84,18 +103,32 @@ export const promptRunRecordSchema = z.object({
 
 type WorkflowEvent =
   | { type: "run-id"; runId: string }
-  | { type: "progress"; stage: "writing" | "checking" }
+  | {
+      type: "progress";
+      stage: "classifying" | "writing" | "checking" | "revising";
+    }
   | { type: "text"; text: string };
 
-type GeneratedPrompt = {
-  text: string;
+type GeneratedResult<T> = {
+  result: T;
   usage?: unknown;
 };
 
 type RunPromptRequestOptions = {
   request: z.infer<typeof promptWorkflowRequestSchema>;
   runId: string;
-  generate: () => Promise<GeneratedPrompt>;
+  classify: () => Promise<
+    GeneratedResult<z.infer<typeof promptClassificationSchema>>
+  >;
+  generate: (input: {
+    request: z.infer<typeof promptWorkflowRequestSchema>;
+    classification: z.infer<typeof promptClassificationSchema> | null;
+    previousPrompt?: string;
+    feedback?: string;
+  }) => Promise<GeneratedResult<z.infer<typeof structuredWriterResultSchema>>>;
+  score: (
+    input: z.infer<typeof criticInputSchema>,
+  ) => Promise<{ score: number; reason?: string }>;
   emit: (event: WorkflowEvent) => Promise<void>;
   now?: () => number;
   resolvedModelId?: string;
@@ -105,43 +138,115 @@ type RunPromptRequestOptions = {
 export async function runPromptRequest({
   request,
   runId,
+  classify,
   generate,
+  score,
   emit,
   now = Date.now,
   resolvedModelId = PROMPT_WORKFLOW_MODEL_ID,
   runSource = "production",
 }: RunPromptRequestOptions): Promise<z.infer<typeof promptRunRecordSchema>> {
+  const warnings: string[] = [];
+  const degradationFlags: string[] = [];
+  const stageLatency: Record<string, number> = {};
+  const stageTokenUsage: Record<string, unknown> = {};
+
   await emit({ type: "run-id", runId });
+  await emit({ type: "progress", stage: "classifying" });
+
+  const classifyingStartedAt = now();
+  let classification: z.infer<typeof promptClassificationSchema> | null = null;
+  try {
+    const classified = await classify();
+    classification = classified.result;
+    if (classified.usage !== undefined) {
+      stageTokenUsage.classifying = classified.usage;
+    }
+  } catch {
+    warnings.push("Prompt classification failed; writing from the request.");
+    degradationFlags.push("classifier-failed");
+  }
+  stageLatency.classifyingMs = now() - classifyingStartedAt;
+
   await emit({ type: "progress", stage: "writing" });
 
   const writingStartedAt = now();
-  const generatedPrompt = await generate();
-  const writingFinishedAt = now();
+  const firstDraftResult = await generate({ request, classification });
+  stageLatency.writingMs = now() - writingStartedAt;
+  if (firstDraftResult.usage !== undefined) {
+    stageTokenUsage.writing = firstDraftResult.usage;
+  }
 
   await emit({ type: "progress", stage: "checking" });
   const checkingStartedAt = now();
-  const passed = true;
-  const checkingFinishedAt = now();
+  let initialCritique: { score: number; reason?: string } | null = null;
+  let revisedCritique: { score: number; reason?: string } | null = null;
+  let revisedDraftResult: GeneratedResult<
+    z.infer<typeof structuredWriterResultSchema>
+  > | null = null;
 
-  if (!passed) throw new Error("Pass-through critic rejected the prompt");
+  try {
+    initialCritique = await score({
+      request,
+      classification,
+      finalPrompt: firstDraftResult.result.finalPrompt,
+    });
+  } catch {
+    warnings.push("Prompt quality check failed; returning the writer draft.");
+    degradationFlags.push("critic-failed");
+  }
+  stageLatency.checkingMs = now() - checkingStartedAt;
 
-  await emit({ type: "text", text: generatedPrompt.text });
+  if (initialCritique && initialCritique.score < 1) {
+    await emit({ type: "progress", stage: "revising" });
+    const revisingStartedAt = now();
+    revisedDraftResult = await generate({
+      request,
+      classification,
+      previousPrompt: firstDraftResult.result.finalPrompt,
+      feedback: initialCritique.reason,
+    });
+    stageLatency.revisingMs = now() - revisingStartedAt;
+    if (revisedDraftResult.usage !== undefined) {
+      stageTokenUsage.revising = revisedDraftResult.usage;
+    }
+
+    await emit({ type: "progress", stage: "checking" });
+    const revisedCheckingStartedAt = now();
+    try {
+      revisedCritique = await score({
+        request,
+        classification,
+        finalPrompt: revisedDraftResult.result.finalPrompt,
+      });
+      if (revisedCritique.score < 1) {
+        warnings.push("Revised prompt did not pass the quality gate.");
+      }
+    } catch {
+      warnings.push(
+        "Revised prompt quality check failed; returning the revised draft.",
+      );
+      degradationFlags.push("critic-failed");
+    }
+    stageLatency.checkingMs += now() - revisedCheckingStartedAt;
+  }
+
+  const finalDraft = revisedDraftResult?.result ?? firstDraftResult.result;
+  await emit({ type: "text", text: finalDraft.finalPrompt });
 
   return {
     id: runId,
     request,
-    finalPrompt: generatedPrompt.text,
+    classification,
+    firstDraft: firstDraftResult.result,
+    revisedDraft: revisedDraftResult?.result ?? null,
+    critique: { initial: initialCritique, revised: revisedCritique },
+    finalPrompt: finalDraft.finalPrompt,
     resolvedModelId,
-    stageLatency: {
-      writingMs: writingFinishedAt - writingStartedAt,
-      checkingMs: checkingFinishedAt - checkingStartedAt,
-    },
-    stageTokenUsage:
-      generatedPrompt.usage === undefined
-        ? {}
-        : { writing: generatedPrompt.usage },
-    warnings: [],
-    degradationFlags: [],
+    stageLatency,
+    stageTokenUsage,
+    warnings,
+    degradationFlags,
     runSource,
     createdAt: new Date(now()).toISOString(),
   };
@@ -155,11 +260,38 @@ const generatePrompt = createStep({
     runPromptRequest({
       request: inputData,
       runId,
-      generate: async () => {
+      classify: async () => {
+        const result = await promptClassifierAgent.generate(inputData.brief, {
+          structuredOutput: { schema: promptClassificationSchema },
+        });
+        return { result: result.object, usage: result.usage };
+      },
+      generate: async ({ classification, previousPrompt, feedback }) => {
         const result = await promptWriterAgent.generate(
-          buildPromptWriterInput(inputData),
+          `${buildPromptWriterInput(inputData)}
+
+Internal classifier guidance:
+${classification ? JSON.stringify(classification) : "Unavailable; write directly from the request."}
+${
+  previousPrompt
+    ? `
+Revise this draft once:
+${previousPrompt}
+
+Scorer feedback:
+${feedback ?? "Improve the draft against the quality rubric."}`
+    : ""
+}`,
+          { structuredOutput: { schema: structuredWriterResultSchema } },
         );
-        return { text: result.text, usage: result.usage };
+        return { result: result.object, usage: result.usage };
+      },
+      score: async ({ request, classification, finalPrompt }) => {
+        const result = await promptRubricScorer.run({
+          input: { request, classification },
+          output: { finalPrompt },
+        });
+        return { score: result.score, reason: result.reason };
       },
       emit: async (event) => {
         if (event.type === "run-id") {

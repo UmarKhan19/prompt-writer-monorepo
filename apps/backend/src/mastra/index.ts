@@ -10,6 +10,8 @@ import {
   SensitiveDataFilter,
 } from "@mastra/observability";
 import promptWriterAgent from "./agents/prompt-writer-agent";
+import promptClassifierAgent from "./agents/prompt-classifier-agent";
+import { promptRubricScorer } from "./scorers/prompt-rubric-scorer";
 import { workflowRoute } from "@mastra/ai-sdk";
 import {
   parsePromptWorkflowBody,
@@ -43,8 +45,8 @@ export const mastra = new Mastra({
     ],
   },
   workflows: { promptWorkflow },
-  agents: { promptWriterAgent },
-  scorers: {},
+  agents: { promptWriterAgent, promptClassifierAgent },
+  scorers: { promptRubricScorer },
   storage: new MastraCompositeStore({
     id: "composite-storage",
     default: new LibSQLStore({
