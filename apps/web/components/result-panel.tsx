@@ -13,6 +13,7 @@ import { WorkspaceMobileActions } from "./workspace-mobile-actions";
 
 type ResultPanelProps = {
   displayedPrompt: string;
+  onRegenerate?: () => void;
   versions: PromptVersion[];
   selectedVersion: number | null;
   onSelectVersion: (version: number | null) => void;
@@ -39,6 +40,7 @@ function StatusPulse() {
 
 export function ResultPanel({
   displayedPrompt,
+  onRegenerate,
   versions,
   selectedVersion,
   onSelectVersion,
@@ -57,7 +59,7 @@ export function ResultPanel({
   const tokenEstimate = hasOutput ? approximateTokenCount(normalizedOutput) : 0;
   const showAnalyzingPlaceholder = isStreaming && !hasOutput;
   const showLatestActions = hasOutput && !isViewingPastVersion;
-  const showMobileActions = isStreaming || showLatestActions;
+  const showMobileActions = isStreaming || hasOutput;
 
   return (
     <section
@@ -100,14 +102,25 @@ export function ResultPanel({
             </div>
           )}
 
-          {showLatestActions && (
+          {hasOutput && !isStreaming && (
             <div className="hidden shrink-0 flex-row items-center gap-2 lg:flex">
-              <CopyButton
-                text={normalizedOutput}
-                disabled={isStreaming}
-                variant="primary"
-                highlighted={copyHighlighted}
-              />
+              {onRegenerate && (
+                <button
+                  type="button"
+                  onClick={onRegenerate}
+                  className={secondaryButtonClass}
+                >
+                  Regenerate
+                </button>
+              )}
+              {showLatestActions && (
+                <CopyButton
+                  text={normalizedOutput}
+                  disabled={isStreaming}
+                  variant="primary"
+                  highlighted={copyHighlighted}
+                />
+              )}
             </div>
           )}
         </div>
@@ -178,6 +191,8 @@ export function ResultPanel({
         <WorkspaceMobileActions
           showStop={isStreaming && Boolean(onStop)}
           onStop={onStop}
+          showRegenerate={hasOutput && !isStreaming}
+          onRegenerate={onRegenerate}
           showCopy={showLatestActions}
           copyText={normalizedOutput}
           copyDisabled={isStreaming}

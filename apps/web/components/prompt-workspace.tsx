@@ -25,6 +25,14 @@ type PromptWorkflowData = {
   progress: { stage: WorkflowStage };
 };
 type PromptWorkflowMessage = UIMessage<never, PromptWorkflowData>;
+type PromptWorkflowRequest =
+  | { kind: "generate"; brief: string }
+  | {
+      kind: "regenerate";
+      brief: string;
+      sourceVersionId: string;
+      sourcePromptSnapshot: string;
+    };
 
 const stageLabels: Record<WorkflowStage, string> = {
   writing: "Writing your prompt…",
@@ -56,6 +64,7 @@ export function PromptWorkspace() {
   const lockedBriefRef = useRef(lockedBrief);
   const versionsRef = useRef(versions);
   const runIdRef = useRef<string | null>(null);
+  const pendingRequestRef = useRef<PromptWorkflowRequest | null>(null);
 
   useEffect(() => {
     briefRef.current = brief;
@@ -77,7 +86,7 @@ export function PromptWorkspace() {
           const lastMessage = messages[messages.length - 1];
           return {
             body: {
-              inputData: {
+              inputData: pendingRequestRef.current ?? {
                 kind: "generate",
                 brief: lastMessage ? getTextFromMessage(lastMessage) : "",
               },
@@ -112,6 +121,7 @@ export function PromptWorkspace() {
 
       const finalPrompt = getTextFromMessage(message).trim();
       const runId = runIdRef.current;
+      const completedRequest = pendingRequestRef.current;
       if (!finalPrompt || !runId) {
         setWorkflowError("The workflow finished without a prompt or run ID.");
         return;
@@ -123,6 +133,9 @@ export function PromptWorkspace() {
           id: createId(),
           runId,
           finalPrompt,
+          ...(completedRequest?.kind === "regenerate" && {
+            parentVersionId: completedRequest.sourceVersionId,
+          }),
           createdAt: Date.now(),
         },
       ];
@@ -147,6 +160,7 @@ export function PromptWorkspace() {
       setCopyHighlighted(true);
       setMobilePanel("prompt");
       setMobileSuccessMessage("Prompt ready");
+      pendingRequestRef.current = null;
 
       window.setTimeout(() => setCopyHighlighted(false), 2500);
       window.setTimeout(() => setMobileSuccessMessage(null), 4000);
@@ -168,6 +182,10 @@ export function PromptWorkspace() {
     selectedVersion === null
       ? versions[versions.length - 1]?.finalPrompt
       : versions[selectedVersion - 1]?.finalPrompt;
+  const selectedPromptVersion =
+    selectedVersion === null
+      ? versions[versions.length - 1]
+      : versions[selectedVersion - 1];
   const displayedPrompt = isGenerating
     ? streamingPrompt
     : (selectedPrompt ?? "");
@@ -191,16 +209,41 @@ export function PromptWorkspace() {
     clearError();
   }
 
-  function handleGenerate() {
-    const trimmed = brief.trim();
-    if (!trimmed || isGenerating) return;
+  function submitRequest(request: PromptWorkflowRequest) {
+    if (isGenerating) return;
 
-    setLockedBrief(trimmed);
+    pendingRequestRef.current = request;
+    setLockedBrief(request.brief);
     setSelectedVersion(null);
     setMobilePanel("prompt");
     setWorkflowError(null);
+    setProgress(null);
     runIdRef.current = null;
-    void sendMessage({ text: trimmed });
+    void sendMessage({ text: request.brief });
+  }
+
+  function handleGenerate() {
+    const trimmed = brief.trim();
+    if (!trimmed) return;
+    submitRequest({ kind: "generate", brief: trimmed });
+  }
+
+  function handleRegenerate() {
+    const snapshotBrief = (lockedBrief || brief).trim();
+    if (!snapshotBrief || !selectedPromptVersion) return;
+
+    submitRequest({
+      kind: "regenerate",
+      brief: snapshotBrief,
+      sourceVersionId: selectedPromptVersion.id,
+      sourcePromptSnapshot: selectedPromptVersion.finalPrompt,
+    });
+  }
+
+  function handleRetry() {
+    const request = pendingRequestRef.current;
+    if (request) submitRequest(request);
+    else handleGenerate();
   }
 
   function resetWorkspace() {
@@ -215,6 +258,7 @@ export function PromptWorkspace() {
     setMobileSuccessMessage(null);
     setMobilePanel("brief");
     setProgress(null);
+    pendingRequestRef.current = null;
     dismissError();
   }
 
@@ -300,7 +344,7 @@ export function PromptWorkspace() {
           <div className="shrink-0 px-4 pt-3 sm:px-5">
             <ErrorBanner
               message={visibleError}
-              onRetry={handleGenerate}
+              onRetry={handleRetry}
               onDismiss={dismissError}
             />
           </div>
@@ -325,6 +369,7 @@ export function PromptWorkspace() {
               statusLabel={statusLabel}
               readOnlyBrief={hasGenerated}
               displayedPrompt={displayedPrompt}
+              onRegenerate={handleRegenerate}
               versions={versions}
               selectedVersion={selectedVersion}
               onSelectVersion={setSelectedVersion}

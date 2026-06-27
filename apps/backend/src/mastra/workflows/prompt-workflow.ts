@@ -4,35 +4,53 @@ import promptWriterAgent, {
   PROMPT_WORKFLOW_MODEL_ID,
 } from "../agents/prompt-writer-agent";
 
+const briefSchema = z
+  .string()
+  .trim()
+  .min(1, "Brief is required")
+  .max(8_000, "Brief must contain at most 8000 characters");
+
 export const generationRequestSchema = z.object({
   kind: z.literal("generate"),
-  brief: z
-    .string()
-    .trim()
-    .min(1, "Brief is required")
-    .max(8_000, "Brief must contain at most 8000 characters"),
+  brief: briefSchema,
 });
 
+export const regenerationRequestSchema = z.object({
+  kind: z.literal("regenerate"),
+  brief: briefSchema,
+  sourceVersionId: z.string().trim().min(1, "Source version ID is required"),
+  sourcePromptSnapshot: z
+    .string()
+    .min(1, "Source prompt snapshot is required")
+    .max(
+      40_000,
+      "Source prompt snapshot must contain at most 40000 characters",
+    ),
+});
+
+export const promptWorkflowRequestSchema = z.discriminatedUnion("kind", [
+  generationRequestSchema,
+  regenerationRequestSchema,
+]);
+
 const promptWorkflowBodySchema = z.object({
-  inputData: generationRequestSchema,
+  inputData: promptWorkflowRequestSchema,
 });
 
 export function parsePromptWorkflowBody(body: unknown) {
   return promptWorkflowBodySchema.parse(body);
 }
 
-const stageLatencySchema = z.object({
-  writingMs: z.number(),
-  checkingMs: z.number(),
-});
-
 export const promptRunRecordSchema = z.object({
   id: z.string(),
-  brief: z.string(),
+  request: promptWorkflowRequestSchema,
   finalPrompt: z.string(),
   resolvedModelId: z.string(),
-  stageLatency: stageLatencySchema,
-  runSource: z.literal("production"),
+  stageLatency: z.record(z.string(), z.number()),
+  stageTokenUsage: z.record(z.string(), z.unknown()),
+  warnings: z.array(z.string()),
+  degradationFlags: z.array(z.string()),
+  runSource: z.enum(["production", "eval"]),
   createdAt: z.string(),
 });
 
@@ -41,28 +59,35 @@ type WorkflowEvent =
   | { type: "progress"; stage: "writing" | "checking" }
   | { type: "text"; text: string };
 
-type RunGenerationOptions = {
-  brief: string;
+type GeneratedPrompt = {
+  text: string;
+  usage?: unknown;
+};
+
+type RunPromptRequestOptions = {
+  request: z.infer<typeof promptWorkflowRequestSchema>;
   runId: string;
-  generate: () => Promise<string>;
+  generate: () => Promise<GeneratedPrompt>;
   emit: (event: WorkflowEvent) => Promise<void>;
   now?: () => number;
   resolvedModelId?: string;
+  runSource?: "production" | "eval";
 };
 
-export async function runGeneration({
-  brief,
+export async function runPromptRequest({
+  request,
   runId,
   generate,
   emit,
   now = Date.now,
   resolvedModelId = PROMPT_WORKFLOW_MODEL_ID,
-}: RunGenerationOptions): Promise<z.infer<typeof promptRunRecordSchema>> {
+  runSource = "production",
+}: RunPromptRequestOptions): Promise<z.infer<typeof promptRunRecordSchema>> {
   await emit({ type: "run-id", runId });
   await emit({ type: "progress", stage: "writing" });
 
   const writingStartedAt = now();
-  const finalPrompt = await generate();
+  const generatedPrompt = await generate();
   const writingFinishedAt = now();
 
   await emit({ type: "progress", stage: "checking" });
@@ -72,33 +97,39 @@ export async function runGeneration({
 
   if (!passed) throw new Error("Pass-through critic rejected the prompt");
 
-  await emit({ type: "text", text: finalPrompt });
+  await emit({ type: "text", text: generatedPrompt.text });
 
   return {
     id: runId,
-    brief,
-    finalPrompt,
+    request,
+    finalPrompt: generatedPrompt.text,
     resolvedModelId,
     stageLatency: {
       writingMs: writingFinishedAt - writingStartedAt,
       checkingMs: checkingFinishedAt - checkingStartedAt,
     },
-    runSource: "production",
+    stageTokenUsage:
+      generatedPrompt.usage === undefined
+        ? {}
+        : { writing: generatedPrompt.usage },
+    warnings: [],
+    degradationFlags: [],
+    runSource,
     createdAt: new Date(now()).toISOString(),
   };
 }
 
 const generatePrompt = createStep({
   id: "generate-prompt",
-  inputSchema: generationRequestSchema,
+  inputSchema: promptWorkflowRequestSchema,
   outputSchema: promptRunRecordSchema,
   execute: async ({ inputData, runId, writer }) =>
-    runGeneration({
-      brief: inputData.brief,
+    runPromptRequest({
+      request: inputData,
       runId,
       generate: async () => {
         const result = await promptWriterAgent.generate(inputData.brief);
-        return result.text;
+        return { text: result.text, usage: result.usage };
       },
       emit: async (event) => {
         if (event.type === "run-id") {
@@ -144,7 +175,7 @@ const generatePrompt = createStep({
 
 export const promptWorkflow = createWorkflow({
   id: "prompt-workflow",
-  inputSchema: generationRequestSchema,
+  inputSchema: promptWorkflowRequestSchema,
   outputSchema: promptRunRecordSchema,
 })
   .then(generatePrompt)

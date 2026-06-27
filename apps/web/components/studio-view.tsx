@@ -14,6 +14,7 @@ type StudioViewProps = {
   statusLabel?: string;
   readOnlyBrief: boolean;
   displayedPrompt: string;
+  onRegenerate: () => void;
   versions: PromptVersion[];
   selectedVersion: number | null;
   onSelectVersion: (version: number | null) => void;
@@ -35,6 +36,7 @@ export function StudioView({
   statusLabel,
   readOnlyBrief,
   displayedPrompt,
+  onRegenerate,
   versions,
   selectedVersion,
   onSelectVersion,
@@ -85,6 +87,7 @@ export function StudioView({
             ref={resultPanelRef}
             variant="studio"
             displayedPrompt={displayedPrompt}
+            onRegenerate={onRegenerate}
             versions={versions}
             selectedVersion={selectedVersion}
             onSelectVersion={onSelectVersion}
