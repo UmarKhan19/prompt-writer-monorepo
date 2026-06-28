@@ -4,6 +4,7 @@ import {
   parsePromptWorkflowBody,
   resolveRunSource,
   runPromptRequest,
+  streamPromptWords,
 } from "./prompt-workflow";
 import { promptRubricScorer } from "../scorers/prompt-rubric-scorer";
 
@@ -40,6 +41,26 @@ function successfulSteps(
 }
 
 describe("Prompt Workflow", () => {
+  test("streams an approved prompt one word at a time without changing it", async () => {
+    const deltas: string[] = [];
+    const prompt = "Write a detailed launch plan.\nInclude owners.";
+
+    await streamPromptWords(prompt, async (delta) => {
+      deltas.push(delta);
+    });
+
+    expect(deltas).toEqual([
+      "Write ",
+      "a ",
+      "detailed ",
+      "launch ",
+      "plan.\n",
+      "Include ",
+      "owners.",
+    ]);
+    expect(deltas.join("")).toBe(prompt);
+  });
+
   test("marks only explicit evaluation runs as eval", () => {
     expect(resolveRunSource("eval")).toBe("eval");
     expect(resolveRunSource(undefined)).toBe("production");

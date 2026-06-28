@@ -81,6 +81,15 @@ export function resolveRunSource(value: unknown): "production" | "eval" {
   return value === "eval" ? "eval" : "production";
 }
 
+export async function streamPromptWords(
+  text: string,
+  writeDelta: (delta: string) => Promise<void>,
+) {
+  for (const word of text.match(/\s*\S+\s*/g) ?? (text ? [text] : [])) {
+    await writeDelta(word);
+  }
+}
+
 export const promptRunRecordSchema = z.object({
   id: z.string(),
   request: promptWorkflowRequestSchema,
@@ -332,11 +341,13 @@ ${feedback ?? "Improve the draft against the quality rubric."}`
           from: "WORKFLOW",
           payload: { id: textPartId },
         });
-        await writer.write({
-          type: "text-delta",
-          runId,
-          from: "WORKFLOW",
-          payload: { id: textPartId, text: event.text },
+        await streamPromptWords(event.text, async (text) => {
+          await writer.write({
+            type: "text-delta",
+            runId,
+            from: "WORKFLOW",
+            payload: { id: textPartId, text },
+          });
         });
         await writer.write({
           type: "text-end",
