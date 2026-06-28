@@ -21,6 +21,14 @@ export function VersionHistory({
       <div className="workspace-chips-scroll">
         {versions.map((entry, index) => {
           const version = index + 1;
+          const parentVersion = entry.parentVersionId
+            ? versions.findIndex(
+                (candidate) => candidate.id === entry.parentVersionId,
+              ) + 1
+            : 0;
+          const label = entry.parentVersionId
+            ? `${entry.refinementInstruction ? "Refined" : "Regenerated"}${parentVersion ? ` from v${parentVersion}` : ""}`
+            : "Generated";
           const isSelected =
             selectedVersion === version ||
             (selectedVersion === null && version === versions.length);
@@ -37,9 +45,9 @@ export function VersionHistory({
                   ? "border-ink bg-surface-container font-semibold text-ink"
                   : "border-border bg-panel text-ink hover:bg-surface-container"
               }`}
-              title="Generated prompt"
+              title={label}
             >
-              v{version}
+              v{version} {label}
             </button>
           );
         })}
